@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="mn">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Math Race</title>
+  <style>
+    body { font-family: sans-serif; max-width: 420px; margin: 0 auto; padding: 20px; }
+    input, select, button { width: 100%; box-sizing: border-box; font-size: 18px; padding: 12px; margin-bottom: 10px; }
+  </style>
+</head>
+<body>
+  <h1>Math Race</h1>
+
+  <div id="login">
+    <select id="student"></select>
+    <input id="pin" type="password" inputmode="numeric" placeholder="PIN">
+    <button id="start">Нэвтрэх</button>
+  </div>
+
+  <p id="message"></p>
+  <div id="questions"></div>
+
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script>
+    const db = supabase.createClient('https://curkocgzltdkooaeavzo.supabase.co', 'sb_publishable_sPspTY46L9MGICfTeevBQA_45R3i9UR');
+
+    const sessionId = Number(new URLSearchParams(location.search).get('s') || 1);
+    const studentSelect = document.getElementById('student');
+    const pinInput = document.getElementById('pin');
+    const message = document.getElementById('message');
+    const list = document.getElementById('questions');
+
+    async function loadStudents() {
+      const { data, error } = await db.rpc('list_students', { p_session_id: sessionId });
+      if (error || data.length === 0) {
+        message.textContent = 'Идэвхтэй хичээл олдсонгүй.';
+        return;
+      }
+      for (const s of data) {
+        studentSelect.add(new Option(s.full_name, s.student_id));
+      }
+    }
+
+    async function loadQuestions() {
+      const { data, error } = await db.rpc('get_questions', {
+        p_session_id: sessionId,
+        p_student_id: Number(studentSelect.value),
+        p_pin: pinInput.value
+      });
+
+      if (error) {
+        message.textContent = 'PIN буруу эсвэл хичээл дууссан байна.';
+        return;
+      }
+
+      document.getElementById('login').hidden = true;
+      list.innerHTML = '';
+      data.forEach(showQuestion);
+    }
+
+    function showQuestion(q) {
+      const box = document.createElement('div');
+      const title = document.createElement('h3');
+      title.textContent = q.body;
+      box.append(title);
+
+      if (q.answered) {
+        box.append('Хариулсан ✓');
+      } else {
+        const input = document.createElement('input');
+        const button = document.createElement('button');
+        button.textContent = 'Илгээх';
+        button.onclick = () => sendAnswer(q.question_id, input.value, button);
+        box.append(input, button);
+      }
+
+      list.append(box);
+    }
+
+    async function sendAnswer(questionId, answer, button) {
+      if (!answer.trim()) return;
+      button.disabled = true;
+
+      const { data, error } = await db.rpc('submit_answer', {
+        p_student_id: Number(studentSelect.value),
+        p_pin: pinInput.value,
+        p_question_id: questionId,
+        p_answer: answer
+      });
+
+      if (error) {
+        message.textContent = 'Илгээж чадсангүй.';
+        button.disabled = false;
+        return;
+      }
+
+      message.textContent = data > 0 ? `Зөв! +${data} оноо` : 'Буруу байна.';
+      loadQuestions();
+    }
+
+    document.getElementById('start').onclick = loadQuestions;
+    loadStudents();
+  </script>
+</body>
+</html>
