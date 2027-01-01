@@ -1,0 +1,54 @@
+:root { color-scheme: light; }
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+
+body {
+  font-family: system-ui, sans-serif;
+  background: #f3f1ff;
+  color: #25224a;
+  max-width: 520px;
+  margin: 0 auto;
+  padding: 20px;
+}
+
+h1 { text-align: center; color: #5b45e0; font-size: 32px; }
+h2 { margin-top: 32px; font-size: 20px; }
+
+#login, #questions > div {
+  background: white;
+  padding: 18px;
+  border-radius: 18px;
+  margin-bottom: 14px;
+  box-shadow: 0 4px 14px rgba(60, 40, 150, 0.1);
+}
+
+input, textarea, select, button {
+  width: 100%;
+  font: inherit;
+  font-size: 17px;
+  padding: 13px;
+  margin-bottom: 10px;
+  border: 2px solid #ddd8fb;
+  border-radius: 12px;
+  background: white;
+}
+
+input:focus, textarea:focus, select:focus { outline: none; border-color: #5b45e0; }
+
+button {
+  background: #5b45e0;
+  border-color: #5b45e0;
+  color: white;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+button:disabled { opacity: 0.5; }
+
+#message { text-align: center; font-weight: 700; }
+#qr img { display: block; margin: 16px auto; background: white; padding: 14px; border-radius: 12px; }
+#link { text-align: center; word-break: break-all; font-size: 13px; }
+
+table { width: 100%; border-collapse: collapse; background: white; }
+td { padding: 10px; border-bottom: 1px solid #eee; }
+tr:first-child { font-weight: 700; background: #e6e1ff; }

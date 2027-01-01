@@ -4,10 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Math Race</title>
-  <style>
-    body { font-family: sans-serif; max-width: 420px; margin: 0 auto; padding: 20px; }
-    input, select, button { width: 100%; box-sizing: border-box; font-size: 18px; padding: 12px; margin-bottom: 10px; }
-  </style>
+  <link rel="stylesheet" href="style.css">
 </head>
 <body>
   <h1>Math Race</h1>
@@ -23,11 +20,14 @@
 
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script>
-    const db = supabase.createClient('https://curkocgzltdkooaeavzo.supabase.co', 'sb_publishable_sPspTY46L9MGICfTeevBQA_45R3i9UR');
+    const db = supabase.createClient('https://curkocgzltdkooaeavzo.supabase.co', 'sb_publishable_sPspTY46L9MGICfTeevBQA_45R3i9UR', {
+      global: { fetch: (url, options) => fetch(url, { ...options, keepalive: true }) }
+    });
 
     const sessionId = Number(new URLSearchParams(location.search).get('s') || 1);
     const studentSelect = document.getElementById('student');
     const pinInput = document.getElementById('pin');
+    const loginBox = document.getElementById('login');
     const message = document.getElementById('message');
     const list = document.getElementById('questions');
 
@@ -49,12 +49,12 @@
         p_pin: pinInput.value
       });
 
-      if (error) {
+      if (error || data.length === 0) {
         message.textContent = 'PIN буруу эсвэл хичээл дууссан байна.';
         return;
       }
 
-      document.getElementById('login').hidden = true;
+      loginBox.hidden = true;
       list.innerHTML = '';
       data.forEach(showQuestion);
     }
@@ -89,7 +89,7 @@
         p_answer: answer
       });
 
-      if (error) {
+      if (error || data === null) {
         message.textContent = 'Илгээж чадсангүй.';
         button.disabled = false;
         return;
@@ -99,7 +99,21 @@
       loadQuestions();
     }
 
-    document.getElementById('start').onclick = loadQuestions;
+    document.getElementById('start').onclick = () => {
+      message.textContent = '';
+      loadQuestions();
+    };
+
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden && loginBox.hidden) {
+        db.rpc('log_leave', {
+          p_student_id: Number(studentSelect.value),
+          p_pin: pinInput.value,
+          p_session_id: sessionId
+        }).then();
+      }
+    });
+
     loadStudents();
   </script>
 </body>

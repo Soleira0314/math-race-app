@@ -4,12 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Багш | Math Race</title>
-  <style>
-    body { font-family: sans-serif; max-width: 600px; margin: 0 auto; padding: 20px; }
-    input, textarea, select, button { width: 100%; box-sizing: border-box; font-size: 16px; padding: 10px; margin-bottom: 10px; }
-    table { width: 100%; border-collapse: collapse; }
-    td, th { border: 1px solid #ccc; padding: 8px; text-align: left; }
-  </style>
+  <link rel="stylesheet" href="style.css">
 </head>
 <body>
   <h1>Багшийн хэсэг</h1>
@@ -42,6 +37,7 @@
     <div id="qr"></div>
     <p id="link"></p>
     <button id="refresh">Оноо шинэчлэх</button>
+    <div id="alerts" style="color: #c0182b; font-weight: 700"></div>
     <table id="scores"></table>
   </div>
 
@@ -144,25 +140,28 @@
       $('qr').innerHTML = '';
       new QRCode($('qr'), url);
       $('link').textContent = url;
+      $('alerts').innerHTML = '';
 
       const students = await db.from('students')
-        .select('full_name, submissions(points, questions(session_id))')
+        .select('id, full_name, submissions(points, questions(session_id))')
         .eq('class_name', session.class_name)
         .order('full_name');
       const all = await db.from('questions')
         .select('points, sessions!inner(class_name)')
         .eq('sessions.class_name', session.class_name);
-      if (students.error || all.error) return say('Оноог уншиж чадсангүй.');
+      const leaves = await db.from('leaves').select('student_id').eq('session_id', session.id);
+      if (students.error || all.error || leaves.error) return say('Оноог уншиж чадсангүй.');
 
       const sum = items => items.reduce((total, x) => total + x.points, 0);
       const possible = sum(all.data);
 
       $('scores').innerHTML = '';
-      addRow('Нэр', 'Энэ хичээл', '30%-иас');
+      addRow('Нэр', 'Энэ хичээл', '30%-иас', 'Гарсан');
       students.data.forEach(s => {
         const today = s.submissions.filter(x => x.questions.session_id === session.id);
         const grade = possible ? (sum(s.submissions) / possible * 30).toFixed(1) : 0;
-        addRow(s.full_name, sum(today), grade);
+        const left = leaves.data.filter(l => l.student_id === s.id).length;
+        addRow(s.full_name, sum(today), grade, left);
       });
     }
 
@@ -171,8 +170,28 @@
       cells.forEach(c => row.insertCell().textContent = c);
     }
 
+    async function showAlerts() {
+      const id = Number($('sessionList').value);
+      if ($('panel').hidden || !id) return;
+
+      const { data, error } = await db.from('leaves')
+        .select('left_at, students(full_name)')
+        .eq('session_id', id)
+        .order('id', { ascending: false })
+        .limit(10);
+      if (error || id !== Number($('sessionList').value)) return;
+
+      $('alerts').innerHTML = '';
+      data.forEach(l => {
+        const row = document.createElement('p');
+        row.textContent = `⚠️ ${l.students.full_name} гарсан: ${new Date(l.left_at).toLocaleTimeString()}`;
+        $('alerts').append(row);
+      });
+    }
+
     $('sessionList').onchange = showSession;
     $('refresh').onclick = showSession;
+    setInterval(showAlerts, 5000);
 
     db.auth.getSession().then(({ data }) => {
       if (data.session) openPanel();
