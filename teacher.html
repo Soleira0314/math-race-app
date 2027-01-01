@@ -1,0 +1,182 @@
+<!doctype html>
+<html lang="mn">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Багш | Math Race</title>
+  <style>
+    body { font-family: sans-serif; max-width: 600px; margin: 0 auto; padding: 20px; }
+    input, textarea, select, button { width: 100%; box-sizing: border-box; font-size: 16px; padding: 10px; margin-bottom: 10px; }
+    table { width: 100%; border-collapse: collapse; }
+    td, th { border: 1px solid #ccc; padding: 8px; text-align: left; }
+  </style>
+</head>
+<body>
+  <h1>Багшийн хэсэг</h1>
+  <p id="message"></p>
+
+  <div id="login">
+    <input id="email" type="email" placeholder="Имэйл">
+    <input id="password" type="password" placeholder="Нууц үг">
+    <button id="signIn">Нэвтрэх</button>
+  </div>
+
+  <div id="panel" hidden>
+    <h2>Сурагч нэмэх</h2>
+    <input id="studentClass" placeholder="Анги (ж: 4A)">
+    <textarea id="students" rows="5" placeholder="Мөр бүрт: Нэр, PIN"></textarea>
+    <button id="addStudents">Нэмэх</button>
+
+    <h2>Шинэ хичээл</h2>
+    <input id="title" placeholder="Хичээлийн нэр">
+    <input id="className" placeholder="Анги">
+    <label>Эхлэх цаг (хоосон бол одоо)</label>
+    <input id="startsAt" type="datetime-local">
+    <label>Үргэлжлэх минут</label>
+    <input id="minutes" type="number" value="40">
+    <textarea id="questionText" rows="6" placeholder="Мөр бүрт: 25 x 16 = ? | 400"></textarea>
+    <button id="create">Хичээл үүсгэх</button>
+
+    <h2>QR ба оноо</h2>
+    <select id="sessionList"></select>
+    <div id="qr"></div>
+    <p id="link"></p>
+    <button id="refresh">Оноо шинэчлэх</button>
+    <table id="scores"></table>
+  </div>
+
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+  <script>
+    const db = supabase.createClient('https://curkocgzltdkooaeavzo.supabase.co', 'sb_publishable_sPspTY46L9MGICfTeevBQA_45R3i9UR');
+    const studentUrl = 'https://soleira0314.github.io/math-race-app/';
+
+    const $ = id => document.getElementById(id);
+    const say = text => $('message').textContent = text;
+    const lines = id => $(id).value.split('\n').map(l => l.trim()).filter(Boolean);
+    let sessions = [];
+
+    async function openPanel() {
+      $('login').hidden = true;
+      $('panel').hidden = false;
+      await loadSessions();
+    }
+
+    $('signIn').onclick = async () => {
+      const { error } = await db.auth.signInWithPassword({
+        email: $('email').value,
+        password: $('password').value
+      });
+      if (error) return say('Имэйл эсвэл нууц үг буруу.');
+      say('');
+      openPanel();
+    };
+
+    $('addStudents').onclick = async () => {
+      const cls = $('studentClass').value.trim();
+      const rows = lines('students').map(l => l.split(',').map(x => x.trim()));
+      if (!cls || !rows.length || rows.some(r => r.length !== 2 || !r[0] || !r[1])) {
+        return say('Анги болон "Нэр, PIN" мөрүүдээ шалгана уу.');
+      }
+      $('addStudents').disabled = true;
+      let added = 0;
+      for (const [name, pin] of rows) {
+        const { error } = await db.rpc('add_student', { p_class: cls, p_name: name, p_pin: pin });
+        if (error) break;
+        added++;
+      }
+      $('addStudents').disabled = false;
+      say(`${rows.length}-аас ${added} сурагч нэмэгдлээ.`);
+      if (added === rows.length) $('students').value = '';
+    };
+
+    $('create').onclick = async () => {
+      const title = $('title').value.trim();
+      const cls = $('className').value.trim();
+      const minutes = Number($('minutes').value);
+      const questions = lines('questionText').map(l => l.split('|').map(x => x.trim()));
+
+      if (!title || !cls || minutes <= 0 || !questions.length ||
+          questions.some(q => q.length !== 2 || !q[0] || !q[1])) {
+        return say('Талбарууд болон "Бодлого | Хариу" мөрүүдээ шалгана уу.');
+      }
+
+      $('create').disabled = true;
+      const start = $('startsAt').value ? new Date($('startsAt').value) : new Date();
+      const end = new Date(start.getTime() + minutes * 60000);
+
+      const { data, error } = await db.from('sessions')
+        .insert({ title, class_name: cls, starts_at: start.toISOString(), ends_at: end.toISOString() })
+        .select()
+        .single();
+
+      if (!error) {
+        const result = await db.from('questions')
+          .insert(questions.map(([body, answer]) => ({ session_id: data.id, body, answer })));
+        if (result.error) {
+          await db.from('sessions').delete().eq('id', data.id);
+          say('Бодлого хадгалагдсангүй.');
+        } else {
+          say('Хичээл үүслээ.');
+          $('questionText').value = '';
+          await loadSessions();
+        }
+      } else {
+        say('Хичээл үүссэнгүй.');
+      }
+      $('create').disabled = false;
+    };
+
+    async function loadSessions() {
+      const { data, error } = await db.from('sessions').select().order('id', { ascending: false });
+      if (error) return say('Хичээлүүдийг уншиж чадсангүй.');
+      sessions = data;
+      $('sessionList').innerHTML = '';
+      data.forEach(s => $('sessionList').add(new Option(`${s.title} (${s.class_name}) #${s.id}`, s.id)));
+      showSession();
+    }
+
+    async function showSession() {
+      const session = sessions.find(s => s.id === Number($('sessionList').value));
+      if (!session) return;
+
+      const url = `${studentUrl}?s=${session.id}`;
+      $('qr').innerHTML = '';
+      new QRCode($('qr'), url);
+      $('link').textContent = url;
+
+      const students = await db.from('students')
+        .select('full_name, submissions(points, questions(session_id))')
+        .eq('class_name', session.class_name)
+        .order('full_name');
+      const all = await db.from('questions')
+        .select('points, sessions!inner(class_name)')
+        .eq('sessions.class_name', session.class_name);
+      if (students.error || all.error) return say('Оноог уншиж чадсангүй.');
+
+      const sum = items => items.reduce((total, x) => total + x.points, 0);
+      const possible = sum(all.data);
+
+      $('scores').innerHTML = '';
+      addRow('Нэр', 'Энэ хичээл', '30%-иас');
+      students.data.forEach(s => {
+        const today = s.submissions.filter(x => x.questions.session_id === session.id);
+        const grade = possible ? (sum(s.submissions) / possible * 30).toFixed(1) : 0;
+        addRow(s.full_name, sum(today), grade);
+      });
+    }
+
+    function addRow(...cells) {
+      const row = $('scores').insertRow();
+      cells.forEach(c => row.insertCell().textContent = c);
+    }
+
+    $('sessionList').onchange = showSession;
+    $('refresh').onclick = showSession;
+
+    db.auth.getSession().then(({ data }) => {
+      if (data.session) openPanel();
+    });
+  </script>
+</body>
+</html>
