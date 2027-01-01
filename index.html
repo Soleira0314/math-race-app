@@ -5,16 +5,15 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Math Race</title>
   <link rel="stylesheet" href="style.css">
+  <style>#questions img { display: block; max-width: 100%; border-radius: 10px; margin-bottom: 10px; }</style>
 </head>
 <body>
   <h1>Math Race</h1>
-
   <div id="login">
     <select id="student"></select>
     <input id="pin" type="password" inputmode="numeric" placeholder="PIN">
     <button id="start">Нэвтрэх</button>
   </div>
-
   <p id="message"></p>
   <div id="questions"></div>
 
@@ -24,38 +23,23 @@
       global: { fetch: (url, options) => fetch(url, { ...options, keepalive: true }) }
     });
 
+    const $ = id => document.getElementById(id);
     const sessionId = Number(new URLSearchParams(location.search).get('s') || 1);
-    const studentSelect = document.getElementById('student');
-    const pinInput = document.getElementById('pin');
-    const loginBox = document.getElementById('login');
-    const message = document.getElementById('message');
-    const list = document.getElementById('questions');
+    const say = text => $('message').textContent = text;
+    const who = () => ({ p_student_id: Number($('student').value), p_pin: $('pin').value });
+    let away = false;
 
     async function loadStudents() {
       const { data, error } = await db.rpc('list_students', { p_session_id: sessionId });
-      if (error || data.length === 0) {
-        message.textContent = 'Идэвхтэй хичээл олдсонгүй.';
-        return;
-      }
-      for (const s of data) {
-        studentSelect.add(new Option(s.full_name, s.student_id));
-      }
+      if (error || !data.length) return say('Идэвхтэй хичээл олдсонгүй.');
+      data.forEach(s => $('student').add(new Option(s.full_name, s.student_id)));
     }
 
     async function loadQuestions() {
-      const { data, error } = await db.rpc('get_questions', {
-        p_session_id: sessionId,
-        p_student_id: Number(studentSelect.value),
-        p_pin: pinInput.value
-      });
-
-      if (error || data.length === 0) {
-        message.textContent = 'PIN буруу эсвэл хичээл дууссан байна.';
-        return;
-      }
-
-      loginBox.hidden = true;
-      list.innerHTML = '';
+      const { data, error } = await db.rpc('get_questions', { p_session_id: sessionId, ...who() });
+      if (error || !data.length) return say('PIN буруу эсвэл хичээл дууссан байна.');
+      $('login').hidden = true;
+      $('questions').innerHTML = '';
       data.forEach(showQuestion);
     }
 
@@ -64,56 +48,54 @@
       const title = document.createElement('h3');
       title.textContent = q.body;
       box.append(title);
+      box.append($('student').selectedOptions[0].text);
+
+      if (q.image_url) {
+        const img = document.createElement('img');
+        img.src = q.image_url;
+        img.alt = 'Бодлогын зураг';
+        box.append(img);
+      }
 
       if (q.answered) {
         box.append('Хариулсан ✓');
       } else {
         const input = document.createElement('input');
         const button = document.createElement('button');
+        input.placeholder = 'Хариу';
         button.textContent = 'Илгээх';
         button.onclick = () => sendAnswer(q.question_id, input.value, button);
         box.append(input, button);
       }
-
-      list.append(box);
+      $('questions').append(box);
     }
 
     async function sendAnswer(questionId, answer, button) {
       if (!answer.trim()) return;
       button.disabled = true;
-
-      const { data, error } = await db.rpc('submit_answer', {
-        p_student_id: Number(studentSelect.value),
-        p_pin: pinInput.value,
-        p_question_id: questionId,
-        p_answer: answer
-      });
-
+      const { data, error } = await db.rpc('submit_answer', { ...who(), p_question_id: questionId, p_answer: answer });
       if (error || data === null) {
-        message.textContent = 'Илгээж чадсангүй.';
         button.disabled = false;
-        return;
+        return say('Илгээж чадсангүй.');
       }
-
-      message.textContent = data > 0 ? `Зөв! +${data} оноо` : 'Буруу байна.';
+      say(data > 0 ? `Зөв! +${data} оноо` : 'Буруу байна.');
       loadQuestions();
     }
 
-    document.getElementById('start').onclick = () => {
-      message.textContent = '';
-      loadQuestions();
-    };
+    function reportLeave() {
+      if (away || !$('login').hidden) return;
+      away = true;
+      db.rpc('log_leave', { ...who(), p_session_id: sessionId }).then();
+    }
 
     document.addEventListener('visibilitychange', () => {
-      if (document.hidden && loginBox.hidden) {
-        db.rpc('log_leave', {
-          p_student_id: Number(studentSelect.value),
-          p_pin: pinInput.value,
-          p_session_id: sessionId
-        }).then();
-      }
+      if (document.hidden) reportLeave();
+      else away = false;
     });
+    window.addEventListener('blur', reportLeave);
+    window.addEventListener('focus', () => away = false);
 
+    $('start').onclick = () => { say(''); loadQuestions(); };
     loadStudents();
   </script>
 </body>
