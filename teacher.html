@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Багш | Math Race</title>
   <link rel="stylesheet" href="style.css">
+  <style>.q { background: white; padding: 12px; border-radius: 12px; margin-bottom: 12px; }</style>
 </head>
 <body>
   <h1>Багшийн хэсэг</h1>
@@ -29,13 +30,17 @@
     <input id="startsAt" type="datetime-local">
     <label>Үргэлжлэх минут</label>
     <input id="minutes" type="number" value="40">
-    <textarea id="questionText" rows="6" placeholder="Мөр бүрт: 25 x 16 = ? | 400"></textarea>
+    <div id="questionRows"></div>
+    <button id="addQuestion">+ Бодлого нэмэх</button>
     <button id="create">Хичээл үүсгэх</button>
 
     <h2>QR ба оноо</h2>
     <select id="sessionList"></select>
     <div id="qr"></div>
     <p id="link"></p>
+    <label>Өдрийн бодлого улирлын дүнгийн хэдэн хувь вэ?</label>
+    <input id="weight" type="number" min="0" max="100" value="30">
+    <button id="saveWeight">Хувийг хадгалах</button>
     <button id="refresh">Оноо шинэчлэх</button>
     <div id="alerts" style="color: #c0182b; font-weight: 700"></div>
     <table id="scores"></table>
@@ -49,7 +54,7 @@
 
     const $ = id => document.getElementById(id);
     const say = text => $('message').textContent = text;
-    const lines = id => $(id).value.split('\n').map(l => l.trim()).filter(Boolean);
+    const tell = text => { say(text); alert(text); };
     let sessions = [];
 
     async function openPanel() {
@@ -59,10 +64,7 @@
     }
 
     $('signIn').onclick = async () => {
-      const { error } = await db.auth.signInWithPassword({
-        email: $('email').value,
-        password: $('password').value
-      });
+      const { error } = await db.auth.signInWithPassword({ email: $('email').value, password: $('password').value });
       if (error) return say('Имэйл эсвэл нууц үг буруу.');
       say('');
       openPanel();
@@ -70,9 +72,9 @@
 
     $('addStudents').onclick = async () => {
       const cls = $('studentClass').value.trim();
-      const rows = lines('students').map(l => l.split(',').map(x => x.trim()));
+      const rows = $('students').value.split('\n').filter(l => l.trim()).map(l => l.split(',').map(x => x.trim()));
       if (!cls || !rows.length || rows.some(r => r.length !== 2 || !r[0] || !r[1])) {
-        return say('Анги болон "Нэр, PIN" мөрүүдээ шалгана уу.');
+        return tell('Анги болон "Нэр, PIN" мөрүүдээ шалгана уу.');
       }
       $('addStudents').disabled = true;
       let added = 0;
@@ -82,43 +84,81 @@
         added++;
       }
       $('addStudents').disabled = false;
-      say(`${rows.length}-аас ${added} сурагч нэмэгдлээ.`);
       if (added === rows.length) $('students').value = '';
+      tell(`${rows.length}-аас ${added} сурагч нэмэгдлээ.`);
     };
+
+    function addQuestionRow() {
+      const row = document.createElement('div');
+      row.className = 'q';
+      row.innerHTML = `
+        <textarea rows="2" placeholder="Бодлогын текст (зурагтай бол хоосон байж болно)"></textarea>
+        <input type="file" accept="image/*">
+        <input class="answer" placeholder="Зөв хариу">`;
+      $('questionRows').append(row);
+    }
+
+    async function shrink(file) {
+      const image = await createImageBitmap(file);
+      const scale = Math.min(1, 1200 / image.width);
+      const canvas = document.createElement('canvas');
+      canvas.width = image.width * scale;
+      canvas.height = image.height * scale;
+      const ctx = canvas.getContext('2d');
+      ctx.fillStyle = 'white';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      ctx.drawImage(image, 0, 0, canvas.width, canvas.height);
+      return new Promise(done => canvas.toBlob(done, 'image/jpeg', 0.85));
+    }
+
+    async function upload(file) {
+      const path = `${crypto.randomUUID()}.jpg`;
+      const bucket = db.storage.from('questions');
+      const { error } = await bucket.upload(path, await shrink(file), { contentType: 'image/jpeg' });
+      if (error) throw error;
+      return bucket.getPublicUrl(path).data.publicUrl;
+    }
 
     $('create').onclick = async () => {
       const title = $('title').value.trim();
       const cls = $('className').value.trim();
       const minutes = Number($('minutes').value);
-      const questions = lines('questionText').map(l => l.split('|').map(x => x.trim()));
+      const rows = [...$('questionRows').children].map(row => ({
+        body: row.querySelector('textarea').value.trim(),
+        file: row.querySelector('[type=file]').files[0],
+        answer: row.querySelector('.answer').value.trim()
+      })).filter(q => q.body || q.file || q.answer);
 
-      if (!title || !cls || minutes <= 0 || !questions.length ||
-          questions.some(q => q.length !== 2 || !q[0] || !q[1])) {
-        return say('Талбарууд болон "Бодлого | Хариу" мөрүүдээ шалгана уу.');
+      if (!title || !cls || minutes <= 0 || !rows.length || rows.some(q => !q.answer || (!q.body && !q.file))) {
+        return tell('Бодлого бүрт текст эсвэл зураг, мөн хариу хэрэгтэй. Нэр, анги, минутаа ч шалгана уу.');
       }
 
       $('create').disabled = true;
-      const start = $('startsAt').value ? new Date($('startsAt').value) : new Date();
-      const end = new Date(start.getTime() + minutes * 60000);
-
-      const { data, error } = await db.from('sessions')
-        .insert({ title, class_name: cls, starts_at: start.toISOString(), ends_at: end.toISOString() })
-        .select()
-        .single();
-
-      if (!error) {
-        const result = await db.from('questions')
-          .insert(questions.map(([body, answer]) => ({ session_id: data.id, body, answer })));
-        if (result.error) {
-          await db.from('sessions').delete().eq('id', data.id);
-          say('Бодлого хадгалагдсангүй.');
-        } else {
-          say('Хичээл үүслээ.');
-          $('questionText').value = '';
-          await loadSessions();
+      try {
+        const questions = [];
+        for (const q of rows) {
+          questions.push({ body: q.body, answer: q.answer, image_url: q.file ? await upload(q.file) : null });
         }
-      } else {
-        say('Хичээл үүссэнгүй.');
+
+        const start = $('startsAt').value ? new Date($('startsAt').value) : new Date();
+        const end = new Date(start.getTime() + minutes * 60000);
+        const session = await db.from('sessions')
+          .insert({ title, class_name: cls, starts_at: start.toISOString(), ends_at: end.toISOString() })
+          .select().single();
+        if (session.error) throw session.error;
+
+        const saved = await db.from('questions').insert(questions.map(q => ({ ...q, session_id: session.data.id })));
+        if (saved.error) {
+          await db.from('sessions').delete().eq('id', session.data.id);
+          throw saved.error;
+        }
+
+        $('questionRows').innerHTML = '';
+        addQuestionRow();
+        await loadSessions();
+        tell('Хичээл үүслээ.');
+      } catch (error) {
+        tell('Хичээл үүссэнгүй: ' + error.message);
       }
       $('create').disabled = false;
     };
@@ -132,8 +172,10 @@
       showSession();
     }
 
+    const current = () => sessions.find(s => s.id === Number($('sessionList').value));
+
     async function showSession() {
-      const session = sessions.find(s => s.id === Number($('sessionList').value));
+      const session = current();
       if (!session) return;
 
       const url = `${studentUrl}?s=${session.id}`;
@@ -142,27 +184,28 @@
       $('link').textContent = url;
       $('alerts').innerHTML = '';
 
-      const students = await db.from('students')
-        .select('id, full_name, submissions(points, questions(session_id))')
-        .eq('class_name', session.class_name)
-        .order('full_name');
-      const all = await db.from('questions')
-        .select('points, sessions!inner(class_name)')
-        .eq('sessions.class_name', session.class_name);
-      const leaves = await db.from('leaves').select('student_id').eq('session_id', session.id);
-      if (students.error || all.error || leaves.error) return say('Оноог уншиж чадсангүй.');
+      const [students, all, leaves, setting] = await Promise.all([
+        db.from('students').select('id, full_name, submissions(points, questions(session_id))')
+          .eq('class_name', session.class_name).order('full_name'),
+        db.from('questions').select('points, sessions!inner(class_name)').eq('sessions.class_name', session.class_name),
+        db.from('leaves').select('student_id').eq('session_id', session.id),
+        db.from('class_settings').select('weight').eq('class_name', session.class_name).maybeSingle()
+      ]);
+      if (students.error || all.error || leaves.error || setting.error) return say('Оноог уншиж чадсангүй.');
 
+      const weight = setting.data ? setting.data.weight : 30;
+      $('weight').value = weight;
       const sum = items => items.reduce((total, x) => total + x.points, 0);
       const possible = sum(all.data);
 
       $('scores').innerHTML = '';
-      addRow('Нэр', 'Энэ хичээл', '30%-иас', 'Гарсан');
+      addRow('Нэр', 'Энэ хичээл', `${weight}%-иас`, 'Гарсан');
       students.data.forEach(s => {
         const today = s.submissions.filter(x => x.questions.session_id === session.id);
-        const grade = possible ? (sum(s.submissions) / possible * 30).toFixed(1) : 0;
-        const left = leaves.data.filter(l => l.student_id === s.id).length;
-        addRow(s.full_name, sum(today), grade, left);
+        const grade = possible ? (sum(s.submissions) / possible * weight).toFixed(1) : 0;
+        addRow(s.full_name, sum(today), grade, leaves.data.filter(l => l.student_id === s.id).length);
       });
+      showAlerts();
     }
 
     function addRow(...cells) {
@@ -170,16 +213,22 @@
       cells.forEach(c => row.insertCell().textContent = c);
     }
 
-    async function showAlerts() {
-      const id = Number($('sessionList').value);
-      if ($('panel').hidden || !id) return;
+    $('saveWeight').onclick = async () => {
+      const session = current();
+      const weight = Number($('weight').value);
+      if (!session || $('weight').value === '' || weight < 0 || weight > 100) return tell('0-100 хооронд тоо оруулна уу.');
+      const { error } = await db.from('class_settings').upsert({ class_name: session.class_name, weight });
+      if (error) return tell('Хадгалж чадсангүй.');
+      await showSession();
+      tell('Хадгаллаа.');
+    };
 
-      const { data, error } = await db.from('leaves')
-        .select('left_at, students(full_name)')
-        .eq('session_id', id)
-        .order('id', { ascending: false })
-        .limit(10);
-      if (error || id !== Number($('sessionList').value)) return;
+    async function showAlerts() {
+      const session = current();
+      if ($('panel').hidden || !session) return;
+      const { data, error } = await db.from('leaves').select('left_at, students(full_name)')
+        .eq('session_id', session.id).order('id', { ascending: false }).limit(10);
+      if (error || session !== current()) return;
 
       $('alerts').innerHTML = '';
       data.forEach(l => {
@@ -189,9 +238,11 @@
       });
     }
 
+    $('addQuestion').onclick = addQuestionRow;
     $('sessionList').onchange = showSession;
     $('refresh').onclick = showSession;
     setInterval(showAlerts, 5000);
+    addQuestionRow();
 
     db.auth.getSession().then(({ data }) => {
       if (data.session) openPanel();
