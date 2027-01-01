@@ -5,7 +5,12 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Багш | Math Race</title>
   <link rel="stylesheet" href="style.css">
-  <style>.q { background: white; padding: 12px; border-radius: 12px; margin-bottom: 12px; }</style>
+  <style>.q { background: white; padding: 12px; border-radius: 12px; margin-bottom: 12px; }
+    .pw { position: relative; }
+    .pw input { padding-right: 56px; }
+    #eye { position: absolute; top: 0; bottom: 10px; right: 0; width: 52px; padding: 0; margin: 0; background: none; border-color: transparent; color: #5b45e0; display: grid; place-items: center; }
+    #eye:focus-visible { border-color: #5b45e0; }
+    #eye[aria-pressed="true"] .slash { display: none; }</style>
 </head>
 <body>
   <h1>Алтанбулаг ЕБС: Багшийн хэсэг</h1>
@@ -13,7 +18,16 @@
 
   <div id="login">
     <input id="email" type="email" placeholder="Имэйл">
-    <input id="password" type="password" placeholder="Нууц үг">
+    <div class="pw">
+      <input id="password" type="password" placeholder="Нууц үг">
+      <button id="eye" type="button" aria-label="Нууц үг харуулах" aria-pressed="false">
+        <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+          <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/>
+          <circle cx="12" cy="12" r="3"/>
+          <line class="slash" x1="4" y1="20" x2="20" y2="4"/>
+        </svg>
+      </button>
+    </div>
     <button id="signIn">Нэвтрэх</button>
   </div>
 
@@ -62,6 +76,12 @@
       $('panel').hidden = false;
       await loadSessions();
     }
+
+    $('eye').onclick = () => {
+      const show = $('password').type === 'password';
+      $('password').type = show ? 'text' : 'password';
+      $('eye').setAttribute('aria-pressed', show);
+    };
 
     $('signIn').onclick = async () => {
       const { error } = await db.auth.signInWithPassword({ email: $('email').value, password: $('password').value });
