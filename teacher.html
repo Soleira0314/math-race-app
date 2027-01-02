@@ -64,7 +64,7 @@
   <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
   <script>
     const db = supabase.createClient('https://curkocgzltdkooaeavzo.supabase.co', 'sb_publishable_sPspTY46L9MGICfTeevBQA_45R3i9UR');
-    const studentUrl = 'https://soleira0314.github.io/math-race-app/';
+    const studentUrl = new URL('./', location.href).href;
 
     const $ = id => document.getElementById(id);
     const say = text => $('message').textContent = text;
